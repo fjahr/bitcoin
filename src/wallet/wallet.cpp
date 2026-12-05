@@ -20,6 +20,7 @@
 #include <consensus/consensus.h>
 #include <consensus/validation.h>
 #include <external_signer.h>
+#include <hash.h>
 #include <interfaces/chain.h>
 #include <interfaces/handler.h>
 #include <interfaces/wallet.h>
@@ -38,6 +39,7 @@
 #include <random.h>
 #include <script/descriptor.h>
 #include <script/interpreter.h>
+#include <script/pqsb.h>
 #include <script/script.h>
 #include <script/sign.h>
 #include <script/signingprovider.h>
@@ -3660,6 +3662,16 @@ void CWallet::TopUpCallback(const std::set<CScript>& spks, ScriptPubKeyMan* spkm
 {
     // Update scriptPubKey cache
     CacheNewScriptPubKeys(spks, spkm);
+
+    // A PQSB lock is a descriptor without a range.
+    if (m_has_pqsb_lock || spkm->IsHDEnabled()) return;
+    for (const CScript& script : spks) {
+        std::vector<std::vector<unsigned char>> solutions;
+        if (Solver(script, solutions) != TxoutType::WITNESS_V0_SCRIPTHASH) continue;
+        const auto provider{spkm->GetSolvingProvider(script)};
+        CScript witness_script;
+        if (provider && provider->GetCScript(CScriptID{RIPEMD160(solutions[0])}, witness_script) && pqsb::ParseScript(witness_script)) m_has_pqsb_lock = true;
+    }
 }
 
 CWallet::HDPubKeyMap CWallet::GetHDPubKeys(HDKeyFilter filter) const

@@ -339,6 +339,33 @@ class WalletPQSBTest(BitcoinTestFramework):
         assert_raises_rpc_error(-13, "Please enter the wallet passphrase", spend_lock, encrypted, coin, [dest])
         with WalletUnlock(encrypted, "passphrase"):
             assert spend_lock(encrypted, coin, [dest])["txid"] in node.getrawmempool()
+        self.log.info("A wallet with locks does not show the xpub of its HD key, from which a quantum computer gets their secrets")
+        xpub = wallet.gethdkeys(private=True)[0]["xpub"]
+        assert_raises_rpc_error(-4, "It is only shown with the private keys", wallet.gethdkeys)
+        # The wallet finds its locks when it is loaded.
+        wallet.unloadwallet()
+        node.loadwallet("pqsb")
+        assert_raises_rpc_error(-4, "It is only shown with the private keys", wallet.gethdkeys)
+        assert_raises_rpc_error(-4, "It is only shown with the private keys", wallet.derivehdkey, "m/1347507010h/1h")
+        assert wallet.derivehdkey("m/84h/1h/0h")["xpub"] != xpub
+        assert xpub not in str(wallet.listdescriptors())
+        assert xpub not in str(wallet.getaddressinfo(wallet.getnewaddress()))
+        # Without a hardened step the descriptor of an address has the xpub, which a wallet without locks shows.
+        for hd_wallet, hidden in [(self.funder, False), (wallet, True)]:
+            hd_key = hd_wallet.gethdkeys(private=True)[0]
+            assert_equal(hd_wallet.importdescriptors([{"desc": descsum_create(f"wpkh({hd_key['xprv']}/0/*)"), "timestamp": "now", "range": [0, 0]}])[0]["success"], True)
+            info = hd_wallet.getaddressinfo(node.deriveaddresses(descsum_create(f"wpkh({hd_key['xpub']}/0/*)"), [0, 0])[0])
+            assert info["ismine"]
+            assert_equal("parent_desc" not in info, hidden)
+            assert hidden or hd_key["xpub"] in info["parent_desc"]
+        # A descriptor that only holds an HD key would show its xpub.
+        wallet.addhdkey()
+        assert_raises_rpc_error(-4, "It is only listed with the private keys", wallet.listdescriptors)
+        assert wallet.listdescriptors(private=True)["descriptors"]
+        # A lock that was imported counts as well.
+        assert_raises_rpc_error(-4, "It is only shown with the private keys", other.gethdkeys)
+        # A wallet without locks shows it.
+        assert self.funder.gethdkeys()[0]["xpub"].startswith("tpub")
 
         self.log.info("A spend that was abandoned is still the one signature of its lock")
         coin, = self.fund_lock(wallet)

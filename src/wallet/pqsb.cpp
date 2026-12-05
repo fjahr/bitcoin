@@ -257,6 +257,24 @@ util::Result<CTxDestination> CreatePQSBDestination(CWallet& wallet, int level, c
     }
 }
 
+bool HidesPQSBXpub(const CWallet& wallet, const std::vector<uint32_t>& path)
+{
+    AssertLockHeld(wallet.cs_wallet);
+    // Any lock counts, also one that was imported, as its descriptor may claim an origin that it does not have.
+    return path.empty() ? wallet.m_has_pqsb_lock.load() : path[0] == (PURPOSE | HARDENED);
+}
+
+std::vector<std::string> HiddenPQSBXpubs(const CWallet& wallet)
+{
+    AssertLockHeld(wallet.cs_wallet);
+    std::vector<std::string> xpubs;
+    if (!HidesPQSBXpub(wallet)) return xpubs;
+    const auto hd_keys{wallet.GetHDPubKeys(CWallet::HDKeyFilter::All)};
+    xpubs.reserve(hd_keys.size());
+    for (const auto& [xpub, _] : hd_keys) xpubs.push_back(EncodeExtPubKey(xpub));
+    return xpubs;
+}
+
 util::Result<std::optional<COutPoint>> FindPQSBInput(const CWallet& wallet, std::span<const COutPoint> prevouts)
 {
     AssertLockHeld(wallet.cs_wallet);
